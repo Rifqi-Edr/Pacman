@@ -1,9 +1,12 @@
 import java.awt.*;
 import java.awt.event.*;
 import java.sql.Time;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Random;
 import javax.swing.*;
+import javax.sound.sampled.*;
+import java.util.List;
 
 public class PacMan extends JPanel implements ActionListener, KeyListener{
     class Block {
@@ -40,7 +43,7 @@ public class PacMan extends JPanel implements ActionListener, KeyListener{
                     this.x -= this.velocityX;
                     this.y -= this.velocityY;
                     this.direction = prevDirection;
-                    updateVelocity();;
+                    updateVelocity();
                 }
             }
         }
@@ -116,6 +119,7 @@ public class PacMan extends JPanel implements ActionListener, KeyListener{
     Block pacman;
 
     Timer gameLoop;
+    Clip startClip;
     char[] directions = {'U', 'D', 'L', 'R'};
     Random random = new Random();
     int score = 0;
@@ -146,7 +150,28 @@ public class PacMan extends JPanel implements ActionListener, KeyListener{
             ghost.updateDirection(newDirection);
         }
         gameLoop = new Timer(50, this);
-        gameLoop.start();
+        playStartSound();
+    }
+
+    public void playStartSound() {
+        try{
+            AudioInputStream audio = AudioSystem.getAudioInputStream(
+                getClass().getResource("/pacman-startup.wav")
+            );
+            startClip = AudioSystem.getClip();
+            startClip.open(audio);
+            startClip.start();
+
+            startClip.addLineListener(event -> {
+                if(event.getType() == LineEvent.Type.STOP) {
+                    startClip.close();
+                    gameLoop.start();
+                }
+            });
+        } catch(Exception e) {
+            e.printStackTrace();
+            gameLoop.start();
+        }
     }
 
     public void loadMap() {
@@ -215,6 +240,47 @@ public class PacMan extends JPanel implements ActionListener, KeyListener{
         }
     }
 
+    List<Character> getValidDirections(Block ghost) {
+        List<Character> valid = new ArrayList<>();
+
+        for (char dir : directions) {
+            int vx = 0, vy = 0;
+
+            if (dir == 'U') vy = -tileSize/4;
+            else if (dir == 'D') vy = tileSize/4;
+            else if (dir == 'L') vx = -tileSize/4;
+            else if (dir == 'R') vx = tileSize/4;
+
+            Block temp = new Block(null,
+                    ghost.x + vx,
+                    ghost.y + vy,
+                    ghost.width,
+                    ghost.height
+            );
+
+            boolean hitWall = false;
+            for (Block wall : walls) {
+                if (collision(temp, wall)) {
+                    hitWall = true;
+                    break;
+                }
+            }
+
+            if (!hitWall) {
+                valid.add(dir);
+            }
+        }
+
+        return valid;
+    }
+
+    boolean isOpposite(char d1, char d2) {
+        return (d1 == 'U' && d2 == 'D') ||
+            (d1 == 'D' && d2 == 'U') ||
+            (d1 == 'L' && d2 == 'R') ||
+            (d1 == 'R' && d2 == 'L');
+    }
+
     public void move() {
         pacman.x += pacman.velocityX;
         pacman.y += pacman.velocityY;
@@ -237,8 +303,17 @@ public class PacMan extends JPanel implements ActionListener, KeyListener{
                 }
                 resetPossitions();
             }
-            if(ghost.y == tileSize*9 && ghost.direction != 'U' && ghost.direction != 'D') {
-                ghost.updateDirection('U');
+            List<Character> validDirs = getValidDirections(ghost);
+
+            validDirs.removeIf(dir -> isOpposite(dir, ghost.direction));
+
+            if (validDirs.isEmpty()) {
+                validDirs = getValidDirections(ghost);
+            }
+
+            if (validDirs.size() > 1) {
+                char newDir = validDirs.get(random.nextInt(validDirs.size()));
+                ghost.updateDirection(newDir);
             }
             ghost.x += ghost.velocityX;
             ghost.y += ghost.velocityY;
@@ -248,8 +323,21 @@ public class PacMan extends JPanel implements ActionListener, KeyListener{
                 if(collision(ghost, wall)) {
                     ghost.x -= ghost.velocityX;
                     ghost.y -= ghost.velocityY;
-                    char newDirection = directions[random.nextInt(4)];
-                    ghost.updateDirection(newDirection);
+
+                    List<Character> fallbackDirs = getValidDirections(ghost);
+
+                    fallbackDirs.removeIf(dir -> isOpposite(dir, ghost.direction));
+
+                    if (fallbackDirs.isEmpty()) {
+                        fallbackDirs = getValidDirections(ghost);
+                    }
+
+                    if (!fallbackDirs.isEmpty()) {
+                        char newDir = fallbackDirs.get(random.nextInt(fallbackDirs.size()));
+                        ghost.updateDirection(newDir);
+                    }
+
+                    break;
                 }
             }
         }
